@@ -279,7 +279,7 @@ async function main() {
     try {
       const res = await fetch(VIDEO_URL, { method: 'HEAD' })
       videoStatus = res.status
-    } catch (e) { videoStatus = 0 }
+    } catch { videoStatus = 0 }
     record('video URL HEAD 200 (Node fetch)', videoStatus === 200, { status: videoStatus })
   }
 

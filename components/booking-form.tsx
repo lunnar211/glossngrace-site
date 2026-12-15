@@ -35,6 +35,67 @@ function prettyDate(value: string): string {
 
 const PHONE_RE = /^[+0-9][0-9 ()-]{6,17}$/;
 
+/** "13:00" + 90 min -> "14:30" (same day; slots end by 17:00). */
+function endTime(start: string, durationMin: number): string {
+  const [h, m] = start.split(":").map(Number);
+  const total = h * 60 + m + durationMin;
+  const eh = String(Math.floor(total / 60)).padStart(2, "0");
+  const em = String(total % 60).padStart(2, "0");
+  return `${eh}:${em}`;
+}
+
+/**
+ * Download an .ics calendar file for the appointment, with reminders
+ * 1 day and 2 hours before. Built entirely on the customer's device —
+ * nothing is sent anywhere. Times are floating local time, matching
+ * how the salon's slots are shown.
+ */
+function downloadCalendarFile(opts: {
+  serviceName: string;
+  date: string;
+  time: string;
+  durationMin: number;
+  bookingRef: string;
+}) {
+  const stamp = (d: string, t: string) =>
+    `${d.replaceAll("-", "")}T${t.replace(":", "")}00`;
+  const esc = (s: string) => s.replace(/([,;\\])/g, "\\$1");
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//GlossnGrace Nails//Booking//EN",
+    "BEGIN:VEVENT",
+    `UID:${opts.bookingRef || "booking"}@glossngrace-site.vercel.app`,
+    `DTSTART:${stamp(opts.date, opts.time)}`,
+    `DTEND:${stamp(opts.date, endTime(opts.time, opts.durationMin))}`,
+    `SUMMARY:${esc(`${opts.serviceName} — GlossnGrace Nails`)}`,
+    `DESCRIPTION:${esc(
+      `GlossnGrace Nails appointment${opts.bookingRef ? ` (${opts.bookingRef})` : ""}. Booking is a request until the salon confirms it. Cash at salon.`
+    )}`,
+    "BEGIN:VALARM",
+    "TRIGGER:-P1D",
+    "ACTION:DISPLAY",
+    "DESCRIPTION:GlossnGrace Nails appointment tomorrow",
+    "END:VALARM",
+    "BEGIN:VALARM",
+    "TRIGGER:-PT2H",
+    "ACTION:DISPLAY",
+    "DESCRIPTION:GlossnGrace Nails appointment in 2 hours",
+    "END:VALARM",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  const blob = new Blob([lines.join("\r\n")], {
+    type: "text/calendar;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "glossngrace-appointment.ics";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function BookingForm() {
   const params = useSearchParams();
   const today = useMemo(() => todayStr(), []);
@@ -201,7 +262,9 @@ export default function BookingForm() {
           </div>
           <div className="flex justify-between gap-4">
             <dt className="text-plum-soft">Time</dt>
-            <dd className="font-semibold">{time}</dd>
+            <dd className="font-semibold">
+              {time} – about {endTime(time, chosen.durationMin)}
+            </dd>
           </div>
           <div className="flex justify-between gap-4">
             <dt className="text-plum-soft">Price from</dt>
@@ -224,13 +287,33 @@ export default function BookingForm() {
             </div>
           )}
         </dl>
-        <button
-          type="button"
-          onClick={reset}
-          className="mt-6 inline-flex min-h-[48px] items-center rounded-full bg-gold px-7 font-semibold text-white transition hover:bg-plum"
-        >
-          Book another appointment
-        </button>
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() =>
+              downloadCalendarFile({
+                serviceName: chosen.name,
+                date,
+                time,
+                durationMin: chosen.durationMin,
+                bookingRef,
+              })
+            }
+            className="inline-flex min-h-[48px] items-center rounded-full bg-gold px-7 font-semibold text-white transition hover:bg-plum"
+          >
+            Add to calendar
+          </button>
+          <button
+            type="button"
+            onClick={reset}
+            className="inline-flex min-h-[48px] items-center rounded-full border border-plum/25 px-7 font-semibold transition hover:border-gold hover:text-gold"
+          >
+            Book another appointment
+          </button>
+        </div>
+        <p className="mt-3 text-sm text-plum-soft">
+          The calendar file reminds you 1 day and 2 hours before.
+        </p>
       </div>
     );
   }
@@ -456,6 +539,9 @@ export default function BookingForm() {
             </h2>
             <p className="mt-2 text-plum-soft">
               {service} · {date ? prettyDate(date) : ""} at {time}
+              {chosen && time
+                ? `, finishes about ${endTime(time, chosen.durationMin)}`
+                : ""}
             </p>
             <div className="mt-5 space-y-5">
               <div>
